@@ -22,11 +22,9 @@ export function errorHandler(err, req, res, next) {
     });
   }
 
-  // PostgreSQL: unique_violation.
-  // TODO(candidate): a 409 from the database means one of the rules the brief
-  // lists was missed in the service layer. The slot rule needs its specific
-  // message ("You already have an After lunch reading for this date."), so
-  // check for an existing reading before inserting rather than relying on this.
+  // PostgreSQL: unique_violation. Backstop only: the services check the rules
+  // first and answer with the brief's own wording, so reaching this means a
+  // request slipped past those checks (for example two racing inserts).
   if (err.code === '23505') {
     return res.status(409).json({ error: { message: 'That record already exists.' } });
   }
