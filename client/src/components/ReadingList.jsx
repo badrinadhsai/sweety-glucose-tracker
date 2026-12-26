@@ -1,18 +1,16 @@
 import { SLOT_LABELS } from '../constants.js';
 import { formatDate } from '../lib/dates.js';
 
-/**
- * The readings for the selected day.
- *
- * TODO(candidate): the brief asks for a friendly empty state - write the
- * message and markup for "no readings on this day yet" below.
- */
+/** The readings for the selected day, with a friendly empty state. */
 export default function ReadingList({ readings, onEdit, onDelete, busyId }) {
   if (!readings.length) {
     return (
       <div className="empty-state">
-        {/* TODO(candidate): friendly empty state for a day with no readings. */}
-        <p className="muted">No readings for this day yet.</p>
+        <p className="empty-title">Nothing recorded for this day yet</p>
+        <p className="muted">
+          Add your first reading with the form beside this list. You can record up to four a
+          day, one for each time slot.
+        </p>
       </div>
     );
   }

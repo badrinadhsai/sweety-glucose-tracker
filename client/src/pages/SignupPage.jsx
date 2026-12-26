@@ -4,6 +4,19 @@ import { api } from '../api/client.js';
 import { useAuth } from '../auth/AuthContext.jsx';
 import ErrorBanner from '../components/ErrorBanner.jsx';
 
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const MIN_PASSWORD_LENGTH = 8;
+
+/** Same rules and wording as server/src/services/auth.service.js. */
+function validate({ name, email, password }) {
+  if (!name.trim()) return 'Please enter your name.';
+  if (!EMAIL_PATTERN.test(email.trim())) return 'Please enter a valid email address.';
+  if (password.length < MIN_PASSWORD_LENGTH) {
+    return `Password must be at least ${MIN_PASSWORD_LENGTH} characters.`;
+  }
+  return null;
+}
+
 export default function SignupPage() {
   const { signIn } = useAuth();
   const navigate = useNavigate();
@@ -18,10 +31,13 @@ export default function SignupPage() {
     event.preventDefault();
     setError(null);
 
-    // TODO(candidate): mirror the server's signup rules here (name required,
-    // valid email, minimum password length) so an obvious mistake is caught
-    // before the request. The server still has to enforce them - never rely on
-    // the browser alone.
+    // Mirrors the server's signup rules and wording. The server enforces them
+    // regardless - this only catches the obvious mistakes before a round trip.
+    const problem = validate({ name, email, password });
+    if (problem) {
+      setError(problem);
+      return;
+    }
 
     setSubmitting(true);
     try {

@@ -105,11 +105,14 @@ export default function ReadingsPage() {
 
         <section className="panel">
           {atLimit && !editing ? (
-            // TODO(candidate): decide how the UI behaves once a day already has
-            // four readings. Hiding the form is one option; showing it disabled
-            // with the reason is friendlier. Either way the API must still
-            // enforce the rule.
-            <p className="muted">This day already has 4 readings. Edit one instead.</p>
+            // A day holds four readings, so the form is replaced by the reason
+            // and a pointer to the way out. The API enforces the same rule.
+            <div className="empty-state">
+              <p className="empty-title">All four readings are in for this day</p>
+              <p className="muted">
+                Edit or delete one of the readings on the left if you need to change a value.
+              </p>
+            </div>
           ) : (
             <ReadingForm
               date={date}

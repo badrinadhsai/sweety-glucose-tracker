@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import ErrorBanner from './ErrorBanner.jsx';
-import { SLOTS } from '../constants.js';
+import { MAX_VALUE, MIN_VALUE, SLOTS } from '../constants.js';
 
 /**
  * Add or edit one reading.
@@ -12,6 +12,19 @@ import { SLOTS } from '../constants.js';
  *               the error, which this form shows
  *   onCancel    () => void
  */
+/** Same rule and wording as the server's valueRequired / valueRange messages. */
+function validateValue(rawValue) {
+  const raw = String(rawValue ?? '').trim();
+  if (!raw) return 'Please enter a glucose value.';
+
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value < MIN_VALUE || value > MAX_VALUE) {
+    return `Value must be between ${MIN_VALUE} and ${MAX_VALUE} mg/dl.`;
+  }
+
+  return null;
+}
+
 export default function ReadingForm({ date, reading, onSubmit, onCancel }) {
   const [slot, setSlot] = useState(reading?.slot ?? SLOTS[0].key);
   const [value, setValue] = useState(reading ? String(reading.value) : '');
@@ -29,13 +42,15 @@ export default function ReadingForm({ date, reading, onSubmit, onCancel }) {
     event.preventDefault();
     setError(null);
 
-    // TODO(candidate): validate before sending. The API is the source of truth
-    // for the messages (server/src/constants.js MESSAGES), but a quick check
-    // here saves a round trip for the obvious cases:
-    //   - value empty            -> "Please enter a glucose value."
-    //   - not a whole 40..600    -> "Value must be between 40 and 600 mg/dl."
-    // Keep the wording identical to the server so the user sees one message,
-    // not two different ones for the same mistake.
+    // Checked here as well as on the server: the messages are identical to the
+    // server's (server/src/constants.js MESSAGES) so the user sees one wording,
+    // not two different ones for the same mistake. The API stays the source of
+    // truth - this only saves a round trip for the obvious cases.
+    const problem = validateValue(value);
+    if (problem) {
+      setError(problem);
+      return;
+    }
 
     setSaving(true);
     try {
@@ -51,7 +66,7 @@ export default function ReadingForm({ date, reading, onSubmit, onCancel }) {
   }
 
   return (
-    <form className="reading-form" onSubmit={handleSubmit}>
+    <form className="reading-form" onSubmit={handleSubmit} noValidate>
       <h2>{reading ? 'Edit reading' : 'Add a reading'}</h2>
 
       <div className="field-row">

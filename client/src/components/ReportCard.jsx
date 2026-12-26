@@ -2,14 +2,8 @@ import { SLOT_LABELS } from '../constants.js';
 import { formatRange } from '../lib/dates.js';
 
 /**
- * One report: highest, lowest, average (1 decimal) and count.
- *
- * TODO(candidate): the empty state is a required feature ("If there are no
- * readings, show a friendly empty state"), not a nicety. Decide what it says
- * and render it in the readingCount === 0 branch.
- *
- * TODO(bonus): a line chart of the month (Recharts or similar) fits under the
- * numbers - that is one of the optional tasks.
+ * One report: highest, lowest, average (1 decimal) and count, with a friendly
+ * empty state for a period that has no readings yet.
  */
 export default function ReportCard({ title, report, loading, error }) {
   return (
@@ -29,8 +23,11 @@ export default function ReportCard({ title, report, loading, error }) {
       {report && !loading && !error ? (
         report.readingCount === 0 ? (
           <div className="empty-state">
-            {/* TODO(candidate): friendly empty state for a report with no readings. */}
-            <p className="muted">No readings in this period.</p>
+            <p className="empty-title">No readings in this period</p>
+            <p className="muted">
+              Nothing was recorded between {formatRange(report.from, report.to)}, so there is
+              no average to show yet.
+            </p>
           </div>
         ) : (
           <dl className="report-stats">
