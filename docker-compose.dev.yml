@@ -1,0 +1,19 @@
+# Dev convenience only: starts a local PostgreSQL for the app to connect to.
+# This is NOT the "Docker" bonus task from the brief (that one wants the app
+# itself containerised too). See README -> "Bonus tasks".
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: sweety-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: sweety
+      POSTGRES_PASSWORD: sweety
+      POSTGRES_DB: sweety
+    ports:
+      - "5432:5432"
+    volumes:
+      - sweety-pgdata:/var/lib/postgresql/data
+
+volumes:
+  sweety-pgdata:
