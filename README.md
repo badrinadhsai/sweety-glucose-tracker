@@ -5,34 +5,25 @@ and looks at daily, month-to-date and monthly reports.
 
 **Stack:** Node.js + Express, PostgreSQL, React (Vite).
 
-## Status at this commit
+## What works
 
-Pushed on 26 December 2026 while the assessed work is still in progress. These
-are the parts I have actually run, on a clean checkout:
+The required parts of the brief are implemented and tested: sign up, log in, the
+JWT guard, all five reading handlers with the five validation rules, the three
+reports, and the client-side validation and empty states.
 
-- `cd server && npm install && npm test` - **13 tests pass, 0 fail**, and they
-  need no database (report date ranges, report aggregates, the health route, the
-  404 shape, the auth guard on private routes).
-- `cd client && npm install && npm run build` - the production build succeeds
-  (Vite, 48 modules, output in `dist/`).
+Verified on a clean checkout:
 
-Written but not covered by those tests, because they need a local PostgreSQL:
-the migration runner (`npm run db:migrate`) and the seed script
-(`npm run db:seed`).
+- `cd server && npm install && npm test` - **35 tests pass, 0 fail** against a
+  real PostgreSQL database: auth (hash storage, duplicate email, both login
+  failures), the guard (no token, tampered, wrong secret, expired), every
+  validation rule with its boundaries, ownership, and the three reports.
+- `cd client && npm install && npm run build` - the production build succeeds.
+- The app runs end to end against the dev Postgres: sign up, add readings, see
+  them listed, and read the daily, month-to-date and previous-month reports.
+  Screenshots of exactly that are in `docs/screenshots/`.
 
-Stubbed today, answering **501 Not Implemented**: signup, login, the JWT auth
-middleware, all five reading CRUD handlers, `buildReport`, and the UI empty
-states and client-side validation. Each one is tagged `TODO(candidate)` in the
-code and listed in `TODO.md`. Nothing outside the list above has been verified
-to work, and none of it should be read as finished.
-
-> **Read this first.** This repository is a *scaffold*, not a finished
-> submission. The structure, the database, the API wiring, the seed data, the
-> report queries and the React shell are in place. The parts the assessment is
-> actually about - the validation rules, the auth logic, the CRUD handlers, the
-> report composition - are marked `TODO(candidate)` and currently answer
-> **501 Not Implemented**. `TODO.md` lists all of them. Nothing here is meant to
-> be submitted as-is.
+Only the bonus tasks are left undone; they are listed at the end of this file
+and none of them are claimed anywhere.
 
 ---
 
@@ -47,18 +38,17 @@ to work, and none of it should be read as finished.
 | Report date ranges + aggregate SQL (`db/reportQueries.js`) with tests | done |
 | Seed script (demo user + fake readings) | done |
 | React app shell, routing, auth context, API client, pages, styles | done |
-| Signup / login logic | **TODO** |
-| Auth middleware (JWT verification) | **TODO** |
-| Reading CRUD handlers and the five validation rules | **TODO** |
-| Report composition (`buildReport`) | **TODO** |
-| Friendly empty states, client-side validation | **TODO** |
-| Tests for auth, readings, reports | **TODO** |
+| Signup / login logic (bcrypt, JWT) | done |
+| Auth middleware (JWT verification) | done |
+| Reading CRUD handlers and the five validation rules | done |
+| Report composition (`buildReport`) | done |
+| Friendly empty states, client-side validation | done |
+| Tests for auth, readings, reports | done |
 
-## What is left (see `TODO.md`)
+## What is left
 
-Every TODO in the code is tagged `TODO(candidate)` and comes with a note on what
-is expected and how it will be checked. Run `grep -rn "TODO(candidate)" .` to see
-them all in place.
+Nothing from the required list. The optional bonus tasks are the only things
+still open, and `TODO.md` tracks them.
 
 ---
 
@@ -240,25 +230,81 @@ These are enforced by the API and the message is shown in the UI as-is.
 
 ## Tests
 
+The tests talk to the real API over HTTP and use the real database, so they need
+a migrated database before they run:
+
 ```bash
-cd server && npm test
+createdb sweety
+cd server
+cp .env.example .env         # or export DATABASE_URL
+npm install
+npm run db:migrate
+npm test
 ```
 
-The suite uses Node's built-in test runner plus `fetch`, so it needs no extra
-dependency. It currently covers the report date ranges, the health route, the
-404 shape and the auth guard on private routes. Tests for signup, login, the
-five validation rules and the three reports are the next thing to add.
+`npm test` uses Node's built-in test runner plus `fetch`, so there is no test
+framework to install. 35 tests:
+
+| Area | Covered |
+| --- | --- |
+| Auth | password stored as a bcrypt hash and never returned, duplicate email in any letter case is a 409, name/email/password validation, login success, wrong password and unknown email answering the same 401, case-insensitive login |
+| Guard | no header, garbage token, tampered token, token signed with another secret, expired token - all 401; a real token still works |
+| Readings | create/list/edit/delete round trip, value required, whole number 40-600 with 39/601/140.5 rejected and 40/600 accepted, slot required and validated, impossible date, future date rejected while today is allowed, one reading per slot per day, four per day, editing a reading does not clash with itself, another user's reading is a 404 on read, edit and delete |
+| Reports | empty day is an empty report not an error, a day with four readings returns the right lowest/highest/average and lists them in slot order, the average rounds to one decimal, month-to-date stops at the selected date, the previous-month report excludes the current month, an invalid date is a 400 |
+| Scaffold | report date ranges, leap year and January edge cases, the health route, the 404 shape, the auth guard on private routes |
+
+Every test creates its own users with unique emails and deletes them afterwards
+(readings cascade), so the suite is safe to run repeatedly and next to the seed
+data.
 
 ## Notes
 
 **Assumptions**
 
-- *To be filled in as the implementation grows.* Every assumption made along the
-  way belongs here.
+- **Validation order.** Value present, then whole number 40-600, then the slot,
+  then the date format, then the future check, then the daily limit, then the
+  slot clash. The first failure wins, so the order decides which message a
+  request that breaks two rules gets. Value comes first because it is the field
+  most often left empty; the two database-backed rules come last so a bad
+  request never costs a query. The daily limit is checked before the slot clash
+  on purpose: there are only four slots, so a fifth reading on a full day always
+  repeats a slot, and "You can add only 4 readings per day." explains the real
+  problem. The slot message appears when the day still has room.
+- **`GET /readings` with no dates** defaults to the current month up to today,
+  which is the window the readings screen wants when it opens. The screen itself
+  always sends `from` and `to` for the selected day.
+- **A daily report for a future date is an empty report**, not an error. The
+  date is real, there is simply nothing in it yet; only the write endpoints
+  reject future dates. The UI also caps its date picker at today.
+- **An empty report is a 200 with `readingCount: 0` and `null` aggregates**, not
+  a 404. "No readings" is a normal state, and the card renders a friendly empty
+  state from those three nulls.
+- **The average is rounded in SQL** (`ROUND(AVG(...), 1)`) so every client sees
+  the same number rather than each rounding differently.
+- **Emails are stored lowercased** and compared with `lower(email)`, backed by a
+  unique index on `lower(email)`, so `Badri@x.com` and `badri@x.com` are the
+  same account.
+- **The JWT lives in localStorage** and is sent as `Authorization: Bearer`. That
+  is simple and works, but it is readable by any script on the page; an
+  httpOnly cookie would be the production choice.
+- **"Today" is the server's local date** for the future-date rule, and the
+  browser's local date in the date picker. Everything crossing the API is a
+  plain `YYYY-MM-DD` string, never a `Date`, so no timezone can shift a day.
+- **Sample data only.** The seed script generates its readings from a
+  deterministic PRNG; there is no real patient data anywhere.
 
 **What I would improve with more time**
 
-- *To be filled in.*
+- Refresh tokens or an httpOnly session cookie instead of a token in
+  localStorage, plus a logout that revokes it.
+- Pagination on `GET /readings` and a date-range picker, so a year of readings
+  does not arrive in one response.
+- A line chart of the month, and a simple trend indicator against the previous
+  month, since that is what a patient actually wants to see.
+- React Testing Library tests for the reading form and the empty states.
+- Structured logging with request ids, and a health check that also probes the
+  database rather than only the process.
+- Rate limiting on the auth routes.
 
 ## Bonus tasks
 
