@@ -1,41 +1,86 @@
-import { NotImplementedError } from '../lib/errors.js';
+import bcrypt from 'bcryptjs';
+import jwt from 'jsonwebtoken';
+import { query } from '../db/pool.js';
+import { config } from '../config/env.js';
+import { ApiError } from '../lib/errors.js';
+import { MESSAGES } from '../constants.js';
 
-/**
- * Sign up and log in.
- *
- * Both functions return { token, user: { id, name, email } }. The routes in
- * routes/auth.routes.js already call them and send the response, so the shape
- * above is what the React client expects. Change it if you prefer, but keep
- * client/src/api/client.js in sync.
- *
- * TODO(candidate): implement both. This is assessed.
- */
-export async function signup(input) {
-  // Expected:
-  //   1. validate input - name present, email looks like an email, password
-  //      long enough. Throw ApiError.badRequest(<message>) when it fails.
-  //   2. reject a duplicate email with ApiError.conflict(MESSAGES.emailTaken).
-  //      Emails are case-insensitive: compare lower(email).
-  //   3. hash the password with bcrypt (bcryptjs is installed, 10 salt rounds)
-  //      and store ONLY the hash. Never log or return the plain password.
-  //   4. insert the user, sign a JWT with sub = user id, and return the shape
-  //      above with the password hash stripped out.
-  //
-  // Checked by: signing up, then looking at the users row - password_hash must
-  // start with $2 and must not equal the password; signing up twice with the
-  // same email must be a 409, including with different letter case.
-  throw new NotImplementedError('signup');
+const SALT_ROUNDS = 10;
+const MIN_PASSWORD_LENGTH = 8;
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/** JWT payload: sub = user id, email = for convenience in the client. */
+function signToken(user) {
+  return jwt.sign({ sub: String(user.id), email: user.email }, config.jwt.secret, {
+    expiresIn: config.jwt.expiresIn,
+  });
 }
 
+/** Never let password_hash leave this file. */
+function toPublicUser(row) {
+  return { id: Number(row.id), name: row.name, email: row.email };
+}
+
+function normaliseSignup(input) {
+  const name = typeof input.name === 'string' ? input.name.trim() : '';
+  const email = typeof input.email === 'string' ? input.email.trim().toLowerCase() : '';
+  const password = typeof input.password === 'string' ? input.password : '';
+
+  if (!name) throw ApiError.badRequest(MESSAGES.nameRequired, { field: 'name' });
+  if (!EMAIL_PATTERN.test(email)) throw ApiError.badRequest(MESSAGES.emailInvalid, { field: 'email' });
+  if (password.length < MIN_PASSWORD_LENGTH) {
+    throw ApiError.badRequest(MESSAGES.passwordTooShort, { field: 'password' });
+  }
+
+  return { name, email, password };
+}
+
+/**
+ * Register a user.
+ *
+ * Emails are stored lowercased, and the unique index on lower(email) is the
+ * backstop: if two requests race past the check, the second one gets a 23505
+ * from Postgres and still answers 409 rather than a 500.
+ */
+export async function signup(input) {
+  const { name, email, password } = normaliseSignup(input ?? {});
+  const passwordHash = await bcrypt.hash(password, SALT_ROUNDS);
+
+  try {
+    const { rows } = await query(
+      `INSERT INTO users (name, email, password_hash)
+            VALUES ($1, $2, $3)
+         RETURNING id, name, email`,
+      [name, email, passwordHash],
+    );
+
+    const user = toPublicUser(rows[0]);
+    return { token: signToken(user), user };
+  } catch (err) {
+    if (err.code === '23505') throw ApiError.conflict(MESSAGES.emailTaken);
+    throw err;
+  }
+}
+
+/**
+ * Log in. Wrong password and unknown email answer the same 401 with the same
+ * message, so the API does not reveal which emails have accounts.
+ */
 export async function login(input) {
-  // Expected:
-  //   1. look the user up by lower(email).
-  //   2. compare the submitted password with the stored hash using bcrypt.compare.
-  //   3. on any failure answer the SAME 401 message (MESSAGES.credentialsInvalid)
-  //      so the API does not reveal which emails have accounts.
-  //   4. on success return the same { token, user } shape as signup.
-  //
-  // Checked by: correct password returns 200 and a token; wrong password and
-  // unknown email both return 401 with the same message.
-  throw new NotImplementedError('login');
+  const email = typeof input?.email === 'string' ? input.email.trim().toLowerCase() : '';
+  const password = typeof input?.password === 'string' ? input.password : '';
+
+  if (!email || !password) throw ApiError.unauthorized(MESSAGES.credentialsInvalid);
+
+  const { rows } = await query(
+    'SELECT id, name, email, password_hash FROM users WHERE lower(email) = $1',
+    [email],
+  );
+
+  const row = rows[0];
+  const passwordMatches = row ? await bcrypt.compare(password, row.password_hash) : false;
+  if (!passwordMatches) throw ApiError.unauthorized(MESSAGES.credentialsInvalid);
+
+  const user = toPublicUser(row);
+  return { token: signToken(user), user };
 }
